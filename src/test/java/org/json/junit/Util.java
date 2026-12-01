@@ -117,4 +117,53 @@ public class Util {
             );
         }
     }
+
+    /**
+     * Runs the given code on a separate thread with a large (8 MiB) stack
+     * and returns whatever it threw.
+     * <p>
+     * Tests may be run with a small stack (for example -Xss512k), on which a
+     * parser descending to its default maximum nesting depth can run out of
+     * stack before its depth guard is reached. Running the code on a thread
+     * with a known, large stack lets a test check that the depth guard, and
+     * not a StackOverflowError, stopped the parse.
+     * @param r the code to run
+     * @return the Throwable thrown by the code, or <code>null</code> if it
+     *     completed normally
+     */
+    public static Throwable throwableFromLargeStack(final Runnable r) {
+        final Throwable[] holder = new Throwable[1];
+        Runnable runnable = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    r.run();
+                } catch (Throwable t) {
+                    holder[0] = t;
+                }
+            }
+        };
+        Thread thread = new Thread(null, runnable, "large-stack", 8L * 1024 * 1024);
+        thread.start();
+        try {
+            thread.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for the large-stack thread", e);
+        }
+        return holder[0];
+    }
+
+    /**
+     * Asserts that a parse was stopped by the maximum nesting depth guard.
+     * @param thrown the Throwable thrown by the parse, or <code>null</code>
+     * @param maxNestingDepth the maximum nesting depth the parser enforced
+     */
+    public static void assertMaxNestingDepthReached(Throwable thrown, int maxNestingDepth) {
+        assertTrue("Expecting a JSONException", thrown != null);
+        assertTrue("Wrong throwable thrown: expecting a JSONException, not <" + thrown + ">",
+            thrown instanceof JSONException);
+        assertTrue("Wrong throwable thrown: not expecting message <" + thrown.getMessage() + ">",
+            thrown.getMessage().startsWith("Maximum nesting depth of " + maxNestingDepth));
+    }
 }
